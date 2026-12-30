@@ -8,7 +8,8 @@
     "build": "node scripts/bundle.mjs",
     "validate": "node scripts/validate-artifact.mjs",
     "test": "npm run build && npm run validate && node scripts/test.mjs",
-    "deploy": "npm test && node scripts/deploy.mjs"
+    "deploy": "npm test && node scripts/deploy.mjs",
+    "deploy:builds": "npm test && node scripts/deploy.mjs --skip-migrations"
   },
   "engines": {
     "node": ">=22.16"

@@ -13,7 +13,11 @@ config.d1_databases[0].database_id = databaseId;
 await writeFile(configPath, JSON.stringify(config, null, 2) + '\n');
 
 const wrangler = fileURLToPath(new URL('../node_modules/wrangler/bin/wrangler.js', import.meta.url));
-for (const args of [['d1', 'migrations', 'apply', 'DB', '--remote'], ['deploy']]) {
+const commands = [['deploy']];
+if (!process.argv.includes('--skip-migrations')) {
+  commands.unshift(['d1', 'migrations', 'apply', 'DB', '--remote']);
+}
+for (const args of commands) {
   const run = spawnSync(process.execPath, [wrangler, ...args, '--config', configPath], {
     stdio: 'inherit',
     env: {...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false'},
