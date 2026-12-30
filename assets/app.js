@@ -138,7 +138,20 @@ function renderGates(g){
    </table>
   </div>`;
 }
-function renderJSON(g){let issues=groupIssues(g);$('detail').innerHTML=`${issues.length?`<div class="note"><b>Chưa sẵn sàng để nhập Waze.</b><ul class="errorlist">${issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'<p class="info">Kiểm tra trường cơ bản đã đạt. Hãy thử file trên Waze Toll Tool / Playground trước khi đưa vào dùng.</p>'}<div class="row-actions"><button class="btn primary" data-action="export">Xuất JSON</button><button class="btn light" data-action="copy-json">Sao chép JSON nháp</button></div><pre class="code">${esc(JSON.stringify(exportWaze(exportSelection(g,'group')),null,2))}</pre>`}
+function renderJSON(group){
+ const groups=exportSelection(group,'group');
+ const stationFile=stationGroup(group);
+ const issues=groups.flatMap(item=>groupIssues(item).map(issue=>stationFile?item.name+': '+issue:issue));
+ $('detail').innerHTML=`
+  ${stationFile?'<p class="info">Tất cả trạm lẻ · tram-le.json</p>':''}
+  ${issues.length?`<div class="note"><b>Chưa sẵn sàng để nhập Waze.</b><ul class="errorlist">${issues.map(issue=>`<li>${esc(issue)}</li>`).join('')}</ul></div>`:
+   '<p class="info">Kiểm tra trường cơ bản đã đạt. Hãy thử file trên Waze Toll Tool / Playground trước khi đưa vào dùng.</p>'}
+  <div class="row-actions">
+   <button class="btn primary" data-action="export">Xuất JSON</button>
+   <button class="btn light" data-action="copy-json">Sao chép JSON</button>
+  </div>
+  <pre class="code">${esc(JSON.stringify(exportWaze(groups),null,2))}</pre>`;
+}
 function renderReference(){const arr=ref[refKind];const r=arr[referenceId];if(!r){$('panel').innerHTML='<div class="empty"><h2>Không tìm thấy dữ liệu</h2></div>';return}const vehicle=['Xe loại 1'];const tix={L:'Vé lượt'};$('panel').innerHTML=`<div class="panel-heading"><div><h2>${esc(r.n)}</h2><p class="subtext">${esc(r.p||r.v||'')} · Tham chiếu VETC · 01/01/2027</p></div><span class="badge">Chỉ đọc</span></div><p class="info">Đây là dữ liệu nguồn, không ghi đè dự án Waze đang chỉnh.</p><div class="controls"><span class="badge ok">Xe loại 1 · Vé lượt</span><button class="btn outline" id="refDownload">Tải dữ liệu nguồn JSON</button></div>${refKind==='r'?`<div class="matrix-wrap"><table class="matrix"><thead><tr><th>Đến \ Đi</th>${r.s.map(s=>`<th>${esc(s)}</th>`).join('')}</tr></thead><tbody>${r.s.map((s,i)=>`<tr><th class="row-label">${esc(s)}</th>${r.s.map((t,j)=>{let v=i===j?0:r.p[`${Math.min(i,j)}-${Math.max(i,j)}`]?.[refTicket]?.[refVehicle-1];return `<td ${i===j?'class="diagonal"':''}>${esc(refMoney(v))}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>`:`<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Biểu giá</th><th>${tix[refTicket]} · ${vehicle[refVehicle-1]}</th></tr></thead><tbody>${r.t.map(([name,t])=>`<tr><td>${esc(name||'Thông thường')}</td><td>${esc(refMoney(t[refTicket]?.[refVehicle-1]))}</td></tr>`).join('')}</tbody></table></div>`}<p class="minor">Nguồn: <a href="https://tracuuphi-vetc.github.io/" target="_blank" rel="noopener">tracuuphi-vetc.github.io</a>. Giá thực tế theo mức niêm yết tại trạm.</p>`}
 function refMoney(v){return v===-1?'Không áp dụng':v===-2?'—':v===-3?'Không được đi':v==null?'Chưa cập nhật':money(v)}
 function openModal(title,body,foot=''){if($('dialog').open)$('dialog').close();$('dialogBody').innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2><button class="close" data-close aria-label="Đóng">×</button></div><div class="modal-body">${body}</div>${foot?`<div class="modal-foot">${foot}</div>`:''}`;$('dialog').showModal()}
