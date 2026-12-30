@@ -14,7 +14,37 @@ export function wmeUrl(value){
  return url;
 }
 export function parsePermalink(input){const u=wmeUrl(input);const p=u.searchParams;const lon=number(p.get('lon')),lat=number(p.get('lat'));const ids=(p.get('segments')||'').split(',').map(x=>Number(x)).filter(x=>Number.isSafeInteger(x)&&x>0);if(!ids.length)throw Error('Link chưa có tham số segments. Hãy lấy permalink của đoạn đường trong WME.');return {lon,lat,segments:[...new Set(ids)].map(id=>({id,permalink:u.href,fromNode:null,toNode:null,forwards:null}))};}
-export function parseCapture(text){const lines=text.trim().split(/\r?\n/).filter(x=>x.trim());if(!lines.length)throw Error('Chưa có dữ liệu WME.');const output=[];for(const ln of lines){let a=ln.split('\t');if(a.length>=14&&number(a[4])!==null&&number(a[5])!==null)a=a.slice(3);if(a.length<8)throw Error('Cần dòng TSV: Name, Lon, Lat, SegmentID, FromNode, ToNode, Forward, Permalink.');const [name,lng,lat,seg,from,to,fw,permalink]=a;const lon=number(lng),la=number(lat),id=number(seg),f=number(from),t=number(to);const dir=/^(1|true)$/i.test(fw)?true:/^(0|false)$/i.test(fw)?false:null;if(lon===null||la===null||!Number.isInteger(id)||id<=0||!Number.isInteger(f)||f<=0||!Number.isInteger(t)||t<=0||dir===null)throw Error('Dòng thiếu tọa độ, segment, node hoặc chiều hợp lệ.');if(permalink){const u=new URL(permalink);if(u.protocol!=='https:'||!/(^|\.)waze\.com$/i.test(u.hostname))throw Error('Permalink WME không hợp lệ.');}output.push({name,lon,lat:la,segment:{id,fromNode:f,toNode:t,forwards:dir,permalink}});}return output;}
+export function parseCapture(text){
+ const rows=text.split(/\r\n|[\r\n]/);
+ const output=[];
+ const direction=value=>/^(1|true)$/i.test(value)?true:/^(0|false)$/i.test(value)?false:null;
+ const validId=id=>Number.isSafeInteger(id)&&id>0;
+ for(const [index,line] of rows.entries()){
+  if(!line.trim())continue;
+  let cells=line.split('\t').map(value=>value.trim());
+  if(cells[0].toLowerCase()==='tollid'&&cells[1]?.toLowerCase()==='sectionid')continue;
+  if(cells[0].toLowerCase()==='name'&&cells[3]?.toLowerCase()==='segmentid')continue;
+  if(cells.length>=11&&number(cells[4])!==null&&number(cells[5])!==null&&direction(cells[9])!==null){
+   cells=cells.slice(3);
+  }
+  const [name,lng,latitude,segmentId,from,to,forward,link='']=cells;
+  const lineNumber=index+1;
+  if(cells.length<7)throw Error(`Dòng ${lineNumber}: cần các cột TSV được ngăn bằng Tab.`);
+  const lon=number(lng),lat=number(latitude);
+  const id=number(segmentId),fromNode=number(from),toNode=number(to),forwards=direction(forward);
+  if(lon===null||Math.abs(lon)>180||lat===null||Math.abs(lat)>90||
+     !validId(id)||!validId(fromNode)||!validId(toNode)||fromNode===toNode||forwards===null){
+   throw Error(`Dòng ${lineNumber}: kiểm tra tọa độ, SegmentID, FromNode, ToNode và chiều đi.`);
+  }
+  if(link){
+   try{wmeUrl(link)}
+   catch{throw Error(`Dòng ${lineNumber}: liên kết WME không hợp lệ.`)}
+  }
+  output.push({name,lon,lat,segment:{id,fromNode,toNode,forwards,permalink:link}});
+ }
+ if(!output.length)throw Error('Chưa có dòng dữ liệu WME.');
+ return output;
+}
 export function gateIssues(g,rule){const issue=[];if(!g.id?.trim())issue.push('thiếu SectionID');if(!g.name?.trim())issue.push('thiếu tên điểm');if(g.lon===null||g.lat===null||!Number.isFinite(g.lon)||!Number.isFinite(g.lat)||Math.abs(g.lon)>180||Math.abs(g.lat)>90)issue.push('thiếu tọa độ hợp lệ');if(!g.segments?.length)issue.push('chưa gán segment WME');else{const unresolved=g.segments.filter(s=>!Number.isInteger(s.id)||s.id<=0||!Number.isInteger(s.fromNode)||s.fromNode<=0||!Number.isInteger(s.toNode)||s.toNode<=0||s.fromNode===s.toNode||typeof s.forwards!=='boolean');if(unresolved.length)issue.push(`${unresolved.length} segment thiếu ID/node/chiều`);}if(rule==='pay_per_section'&&price(g.price)===null)issue.push('chưa có giá lượt');return issue;}
 export function groupIssues(g){const issues=[];if(!g.id?.trim()||!g.name?.trim())issues.push('Thiếu tên hoặc mã TollID');if(!g.gates.length)issues.push('Chưa có điểm thu phí');const seen=new Set();for(const s of g.gates){if(seen.has(s.id))issues.push(`${s.name}: trùng SectionID ${s.id}`);seen.add(s.id);const err=gateIssues(s,g.rule);if(err.length)issues.push(`${s.name}: ${err.join(', ')}`);}if(g.rule==='entry_exit_price'){let miss=0;const n=g.gates.length;for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(i!==j&&price(g.matrix[i]?.[j])===null)miss++;if(miss)issues.push(`Ma trận thiếu ${miss} ô giá đi/đến. Không tự coi ô trống là 0.`);}return issues;}
 const segmentOut=s=>({id:number(s.id),forwards:typeof s.forwards==='boolean'?s.forwards:null,fromNode:number(s.fromNode),toNode:number(s.toNode),...(s.permalink?{permalink:s.permalink}:{})});
