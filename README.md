@@ -2,6 +2,8 @@
 
 Công cụ cộng đồng để chỉnh phí đường bộ Việt Nam và chuẩn bị JSON Waze. Giấy phép [MIT](LICENSE).
 
+[Trang dự án](https://waze-toll-viet-nam.vozf17.workers.dev/) · [Đăng ký thành viên](https://waze-toll-viet-nam.vozf17.workers.dev/register)
+
 - Quản lý giá vé lượt xe loại 1 cho cao tốc và trạm lẻ, kèm liên kết và thông tin điểm thu phí WME.
 - Đăng nhập bằng Google. Thành viên gửi yêu cầu tại `/register`. Quản trị viên duyệt hoặc thu hồi quyền tại `/members`.
 - JSON cập nhật ngay trong trình duyệt. Thành viên được duyệt có thể tải JSON hoặc đọc bản đã lưu tại `/live/all.json` và `/live/<tên-file>.json`.
