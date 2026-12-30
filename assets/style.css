@@ -4,10 +4,15 @@
 
 .live-preview{margin-top:22px;padding:20px}.live-preview .code{max-height:420px;overflow:auto;white-space:pre}.live-preview .panel-heading{flex-wrap:wrap;gap:10px}.live-preview select{min-width:150px}.live-preview .row-actions{flex-wrap:wrap}
 
+.tbl td.gate-tsv{min-width:238px;vertical-align:top}
+.gate-tsv textarea{width:100%;min-height:54px;padding:7px 9px;border:1px solid #c7d8cb;border-radius:8px;resize:vertical;display:block}
+.gate-tsv .row-actions{gap:6px;margin:7px 0 0}
+.gate-tsv-error{color:#a52f2f;margin:6px 0 0;font-size:13px}
+
 @media(max-width:740px){
  .workspace{grid-template-columns:minmax(0,1fr)}
  .top-actions .saved{display:block;order:1;flex-basis:100%;margin:0}
  .controls .grow{min-width:0;flex-basis:100%}
- .field input,.field select,.field textarea,.matrix input,.tbl input.numeric{font-size:16px}
+ .field input,.field select,.field textarea,.gate-tsv textarea,.matrix input,.tbl input.numeric{font-size:16px}
  .btn{min-height:40px}
 }
