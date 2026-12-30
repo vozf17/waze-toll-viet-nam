@@ -14,6 +14,34 @@ export function wmeUrl(value){
  return url;
 }
 export function parsePermalink(input){const u=wmeUrl(input);const p=u.searchParams;const lon=number(p.get('lon')),lat=number(p.get('lat'));const ids=(p.get('segments')||'').split(',').map(x=>Number(x)).filter(x=>Number.isSafeInteger(x)&&x>0);if(!ids.length)throw Error('Link chưa có tham số segments. Hãy lấy permalink của đoạn đường trong WME.');return {lon,lat,segments:[...new Set(ids)].map(id=>({id,permalink:u.href,fromNode:null,toNode:null,forwards:null}))};}
+
+export function populateWmeSegments(groups,segments){
+ const environment=url=>wmeUrl(url).searchParams.get('env')||'row';
+ const requested=new Map(segments.map(segment=>[segment.id,{
+  environment:environment(segment.permalink),
+  directions:new Map(),
+ }]));
+ for(const group of groups)for(const gate of group.gates)for(const known of gate.segments){
+  const match=requested.get(known.id);
+  if(!match||!known.permalink||typeof known.forwards!=='boolean'||
+     ![known.fromNode,known.toNode].every(id=>Number.isSafeInteger(id)&&id>0)||
+     known.fromNode===known.toNode)continue;
+  try{if(environment(known.permalink)!==match.environment)continue}
+  catch{continue}
+  const direction=known.forwards;
+  const existing=match.directions.get(direction);
+  if(!match.directions.has(direction)){
+   match.directions.set(direction,{fromNode:known.fromNode,toNode:known.toNode,forwards:direction});
+  }else if(existing&&(existing.fromNode!==known.fromNode||existing.toNode!==known.toNode)){
+   match.directions.set(direction,null);
+  }
+ }
+ return segments.flatMap(segment=>{
+  const directions=[...requested.get(segment.id).directions.values()].filter(Boolean);
+  return directions.length?directions.map(direction=>({...segment,...direction})):[segment];
+ });
+}
+
 export function parseCapture(text){
  const rows=text.split(/\r\n|[\r\n]/);
  const output=[];

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFile} from 'node:fs/promises';import worker from '../dist/server/index.js';
-import {mergeProject,normalizeProject,parseCapture,parsePermalink} from '../assets/core.js';
+import {mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments} from '../assets/core.js';
 const db=new DatabaseSync(':memory:');for(const f of ['0000_community.sql','0001_google_sessions.sql','0002_google_nonce.sql'])db.exec(await readFile('drizzle/'+f,'utf8'));
 const env={ADMIN_EMAIL:'owner@gmail.com',GOOGLE_CLIENT_ID:'mock-client.apps.googleusercontent.com',DB:{prepare(sql){function chain(args){return {bind(...a){return chain(a)},async first(){return db.prepare(sql).get(...args)||null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){const x=db.prepare(sql).run(...args);return {meta:{changes:x.changes}}}}}return chain([])}}};
 const keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
@@ -40,6 +40,16 @@ assert.deepEqual(captured.map(row=>[row.segment.id,row.segment.fromNode,row.segm
 assert.equal(parseCapture('TOLL\tSECTION\tPRICE\t'+captureOutbound)[0].segment.permalink,permalink);
 assert.equal(parseCapture('Trạm thử\t105\t21\t101\t201\t202\t1\t')[0].segment.permalink,'');
 assert.throws(()=>parseCapture(captureOutbound+'\n\nDòng sai'),/Dòng 3/);
+const knownSegments=[{gates:[{segments:captured.map(row=>row.segment)}]}];
+const segmentRequest=parsePermalink(permalink).segments;
+assert.deepEqual(populateWmeSegments(knownSegments,segmentRequest).map(s=>[s.fromNode,s.toNode,s.forwards]),[
+ [201,202,true],
+ [202,201,false],
+]);
+const foreignSegment=parsePermalink(permalink+'&env=usa').segments;
+assert.deepEqual(populateWmeSegments(knownSegments,foreignSegment),foreignSegment);
+const conflictSegments=[...knownSegments,{gates:[{segments:[{...captured[0].segment,toNode:203}]}]}];
+assert.deepEqual(populateWmeSegments(conflictSegments,segmentRequest).map(s=>s.forwards),[false]);
 station.segments=parsePermalink(permalink).segments;
 const remote=structuredClone(base);
 remote.groups[1].name='Mẫu sửa bởi thành viên khác';
