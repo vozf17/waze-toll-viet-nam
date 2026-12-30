@@ -271,7 +271,7 @@ function gateModal(capture='',link=''){
    ${field('gLat','Vĩ độ (lat)',s.lat,'number')}
   </div>
   ${field('gLink','Dán permalink WME',link,'text','https://www.waze.com/vi/editor?…&segments=…')}
-  <button class="btn light" id="parseLink">Điền từ permalink</button>
+  <button class="btn light" id="parseLink">Populate</button>
   <p class="minor">Node và chiều đi được điền khi đã có dữ liệu về segment. Với đoạn mới, hãy dán TSV từ WME.</p>
   <h3>Đoạn đường</h3>
   ${s.segments.map((x,i)=>`
