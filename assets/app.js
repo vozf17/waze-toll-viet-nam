@@ -1,4 +1,4 @@
-import {money,number,price,norm,code,newGate,parsePermalink,populateWmeSegments,parseCapture,gateIssues,groupIssues,exportWaze,normalizeProject,appendGate,deleteGate,mergeProject,STATION_FILE,projectFile,groupsForFile} from './core.js';
+import {money,number,price,cumulativeMatrix,norm,code,newGate,parsePermalink,populateWmeSegments,parseCapture,gateIssues,groupIssues,exportWaze,normalizeProject,appendGate,deleteGate,mergeProject,STATION_FILE,projectFile,groupsForFile} from './core.js';
 const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));let seed,project,ref,mode='route',selected='',sub='prices',query='',onlyMissing=false,refKind='r',referenceId=0,refVehicle=1,refTicket='L';let toastTimer;let diagSym=true;
 const getGroup=()=>project?.groups.find(g=>g.id===selected);const numText=x=>x==null?'':String(x);const displayName=g=>g.name||g.id;const safeFilename=s=>String(s||'waze').replace(/[^A-Za-z0-9_.-]+/g,'_');const sorted=a=>a;
 function toast(s){$('toast').textContent=s;$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),3600)}
@@ -101,7 +101,90 @@ function renderMetrics(){if(!project)return;let rt=project.groups.filter(g=>g.ru
 function render(){renderMetrics();document.querySelectorAll('[data-mode]').forEach(b=>{const a=b.dataset.mode===mode;b.classList.toggle('active',a);b.setAttribute('aria-selected',a)});$('newBtn').hidden=mode==='reference';$('filterBtn').hidden=mode==='reference';$('filterBtn').setAttribute('aria-pressed',onlyMissing);$('listLabel').textContent=mode==='reference'?'Danh mục VETC':mode==='route'?'Danh sách tuyến':'Nhóm trạm thu phí';renderList();renderPanel()}
 function renderList(){const x=norm(query);if(mode==='reference') {const arr=ref[refKind];const hits=arr.map((r,i)=>[r,i]).filter(([r])=>norm(r.n+' '+(r.p||r.v||'')+' '+(r.a||'')).includes(x));if(!hits.some(([,i])=>i===referenceId))referenceId=hits[0]?.[1]??-1;$('items').innerHTML=`<div class="row-actions"><button class="btn ${refKind==='r'?'primary':'light'}" data-ref-kind="r">28 cao tốc</button><button class="btn ${refKind==='o'?'primary':'light'}" data-ref-kind="o">93 trạm</button></div>`+hits.map(([r,i])=>`<button class="item ${i===referenceId?'selected':''}" data-ref="${i}"><b>${esc(r.n)}</b><small>${esc(r.p||r.v||'')}</small></button>`).join('');return}let groups=project.groups.filter(g=>g.rule===(mode==='route'?'entry_exit_price':'pay_per_section'));groups=groups.filter(g=>norm([g.name,g.id,g.region,...g.gates.map(s=>s.name)].join(' ')).includes(x)&&(!onlyMissing||groupIssues(g).length));if(!groups.some(g=>g.id===selected))selected=groups[0]?.id||'';$('items').innerHTML=groups.map(g=>{let n=groupIssues(g).length;return `<button class="item ${g.id===selected?'selected':''}" data-id="${esc(g.id)}"><b>${esc(displayName(g))}</b><small>${esc(g.id)} · ${g.gates.length} điểm</small><span class="badge ${n?'warn':'ok'}">${n?'Cần rà soát':'Đủ trường'}</span></button>`}).join('')||'<p class="minor">Không tìm thấy mục phù hợp.</p>'}
 function renderPanel(){if(mode==='reference'){renderReference();refreshLivePreview();return}const g=getGroup();if(!g){refreshLivePreview();$('panel').innerHTML='<div class="empty"><h2>Chưa có mục thu phí</h2><p>Hãy thêm mục mới hoặc đổi bộ lọc.</p></div>';return}const issues=groupIssues(g);$('panel').innerHTML=`<div class="panel-heading"><div><h2>${esc(g.name)}</h2><p class="subtext">${esc(g.id)} · File: ${esc(projectFile(g))} · ${g.gates.length} điểm thu phí</p></div><span class="badge ${issues.length?'warn':'ok'}">${issues.length?'Có '+issues.length+' nội dung cần rà soát':'Đủ trường Waze'}</span></div>${g.note?`<p class="note">${esc(g.note)}</p>`:''}<div class="detail-tabs" role="tablist"><button data-sub="prices" class="${sub==='prices'?'active':''}" role="tab" aria-selected="${sub==='prices'}">Giá phí</button><button data-sub="gates" class="${sub==='gates'?'active':''}" role="tab" aria-selected="${sub==='gates'}">Điểm thu phí & WME</button><button data-sub="json" class="${sub==='json'?'active':''}" role="tab" aria-selected="${sub==='json'}">JSON & Kiểm tra</button></div><div id="detail"></div>`;if(sub==='prices')renderPrices(g);else if(sub==='gates')renderGates(g);else renderJSON(g);refreshLivePreview()}
-function renderPrices(g){if(g.rule==='pay_per_section'){$('detail').innerHTML=`<div class="row-actions"><button class="btn outline" data-action="add-gate">+ Thêm trạm</button><span class="minor">Giá lượt xe loại 1, nhập số tiền VND.</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Trạm thu phí</th><th>Giá lượt (₫)</th><th>Thông tin WME</th><th></th></tr></thead><tbody>${g.gates.map((p,i)=>`<tr><td>${esc(p.name)}<small>${esc(p.id)}</small></td><td><input class="numeric" aria-label="Giá ${esc(p.name)}" data-station-price="${i}" type="number" min="0" step="1" value="${numText(p.price)}" placeholder="—"></td><td><span class="badge ${gateIssues(p,g.rule).length?'warn':'ok'}">${gateIssues(p,g.rule).length?'Cần rà soát':'Đủ'}</span></td><td><button class="btn light" data-edit="${i}">Sửa</button></td></tr>`).join('')}</tbody></table></div>`;return}const n=g.gates.length;const opts=g.gates.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');$('detail').innerHTML=`<p class="info">Hàng là trạm đến, cột là trạm đi. Ô trống nghĩa là chưa có giá; 0 là miễn phí. Đơn vị VND, xe loại 1.</p><div class="controls"><div class="grow"><label for="from">Trạm vào</label><select id="from">${opts}</select></div><div class="grow"><label for="to">Trạm ra</label><select id="to">${opts}</select></div><button class="btn light" id="swap">Đổi chiều</button></div><div class="price-card"><span id="pairLabel">Phí dự kiến</span><strong id="pairValue">—</strong></div><div class="row-actions"><label class="checks"><input type="checkbox" id="symmetric" ${diagSym?'checked':''}> Cập nhật đối xứng hai chiều</label><button class="btn outline" data-action="add-gate">+ Thêm điểm</button><span class="minor">Sửa trực tiếp từng ô</span></div><div class="matrix-wrap"><table class="matrix"><thead><tr><th>Đến \ Đi</th>${g.gates.map(p=>`<th title="${esc(p.id)}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${g.gates.map((p,i)=>`<tr><th class="row-label" title="${esc(p.id)}">${esc(p.name)}</th>${g.gates.map((q,j)=>i===j?'<td class="diagonal">0</td>':`<td><input aria-label="${esc(q.name)} đến ${esc(p.name)}" type="number" min="0" step="1" data-matrix="${i},${j}" class="${g.matrix[i]?.[j]===null?'blank':''}" placeholder="—" value="${numText(g.matrix[i]?.[j])}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;if(n>1)$('to').selectedIndex=1;updatePair(g)}
+const pencilIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12Z"></path></svg>';
+const trashIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v7m4-7v7"></path></svg>';
+const saveIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"></path><path d="M7 3v6h10V3M7 21v-8h10v8"></path></svg>';
+function gateActions(index,name){
+ const edit=esc('Sửa '+name),remove=esc('Xóa '+name);
+ return `<span class="gate-actions">
+  <button class="btn light icon-btn" data-edit="${index}" aria-label="${edit}" title="${edit}">${pencilIcon}</button>
+  <button class="btn danger icon-btn" data-remove-gate="${index}" aria-label="${remove}" title="${remove}">${trashIcon}</button>
+ </span>`;
+}
+function removePoint(index,fromDialog=false){
+ const group=getGroup(),gate=group?.gates[index];
+ if(!gate||!confirm('Xóa điểm '+gate.name+' và các ô giá liên quan?'))return;
+ gateTsvDrafts.delete(gateTsvKey(group,gate));
+ deleteGate(group,index);
+ if(fromDialog)$('dialog').close();
+ changed();
+ render();
+}
+function renderPrices(g){if(g.rule==='pay_per_section'){$('detail').innerHTML=`<div class="row-actions"><button class="btn outline" data-action="add-gate">+ Thêm trạm</button><span class="minor">Giá lượt xe loại 1, nhập số tiền VND.</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Trạm thu phí</th><th>Giá lượt (₫)</th><th>Thông tin WME</th><th></th></tr></thead><tbody>${g.gates.map((p,i)=>`<tr><td>${esc(p.name)}<small>${esc(p.id)}</small></td><td><input class="numeric" aria-label="Giá ${esc(p.name)}" data-station-price="${i}" type="number" min="0" step="1" value="${numText(p.price)}" placeholder="—"></td><td><span class="badge ${gateIssues(p,g.rule).length?'warn':'ok'}">${gateIssues(p,g.rule).length?'Cần rà soát':'Đủ'}</span></td><td>${gateActions(i,p.name)}</td></tr>`).join('')}</tbody></table></div>`;return}const cumulative=g.fareMode==='cumulative';
+ const opts=g.gates.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');
+ $('detail').innerHTML=`
+  <p class="info">${cumulative
+   ?'Nhập giá tích lũy từ điểm đầu tuyến vào cột đầu tiên. Các ô khác tự tính bằng chênh lệch giá giữa hai điểm.'
+   :'Hàng là trạm đến, cột là trạm đi. Ô trống là chưa có giá. Đơn vị VND, xe loại 1.'}</p>
+  <div class="controls">
+   <div class="grow"><label for="from">Trạm vào</label><select id="from">${opts}</select></div>
+   <div class="grow"><label for="to">Trạm ra</label><select id="to">${opts}</select></div>
+   <button class="btn light" id="swap">Đổi chiều</button>
+  </div>
+  <div class="price-card"><span id="pairLabel">Phí dự kiến</span><strong id="pairValue">—</strong></div>
+  <div class="row-actions">
+   <label class="checks"><input type="checkbox" id="cumulativePrices" ${cumulative?'checked':''}> Tự tính từ cột đầu tiên</label>
+   ${cumulative?'':`<label class="checks"><input type="checkbox" id="symmetric" ${diagSym?'checked':''}> Cập nhật đối xứng hai chiều</label>`}
+   <button class="btn outline" data-action="add-gate">+ Thêm điểm</button>
+  </div>
+  <div class="matrix-wrap">
+   <table class="matrix">
+    <thead><tr><th>Đến / Đi</th>${g.gates.map((p,i)=>`<th class="${cumulative&&i===0?'cumulative-base':''}" title="${esc(p.id)}">${esc(p.name)}${cumulative&&i===0?'<small>Giá tích lũy</small>':''}</th>`).join('')}</tr></thead>
+    <tbody>${g.gates.map((p,i)=>`<tr><th class="row-label" title="${esc(p.id)}">${esc(p.name)}</th>${g.gates.map((q,j)=>{
+     if(i===j)return '<td class="diagonal">0</td>';
+     const value=g.matrix[i]?.[j];
+     const classes=value===null?'blank':'';
+     const description=cumulative&&j===0?'Giá tích lũy đến '+p.name:q.name+' đến '+p.name;
+     if(cumulative&&j!==0)return `<td class="calculated-fare" data-calculated-price="${i},${j}">${value===null?'—':esc(fareNumber.format(value))}</td>`;
+     return `<td class="${cumulative?'cumulative-base':''}"><input aria-label="${esc(description)}" type="number" min="0" step="1" data-matrix="${i},${j}" class="${classes}" placeholder="—" value="${numText(value)}"></td>`;
+    }).join('')}</tr>`).join('')}</tbody>
+   </table>
+  </div>`;
+ if(g.gates.length>1)$('to').selectedIndex=1;
+ updatePair(g);
+}
+const fareNumber=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0});
+
+function refreshCalculatedPrices(group){
+ group.matrix=cumulativeMatrix(group.matrix);
+ for(const cell of $('detail').querySelectorAll('[data-calculated-price]')){
+  const [row,col]=cell.dataset.calculatedPrice.split(',').map(Number);
+  const value=group.matrix[row][col];
+  cell.textContent=value===null?'—':fareNumber.format(value);
+ }
+}
+
+function changeFareMode(group,enabled){
+ if(enabled){
+  const next=cumulativeMatrix(group.matrix);
+  const changedFares=group.matrix.reduce((sum,row,i)=>sum+row.filter((value,j)=>
+   i!==j&&value!==null&&value!==next[i][j]).length,0);
+  if(changedFares&&!confirm('Tính từ cột đầu sẽ thay đổi '+changedFares+' ô giá đã nhập. Bật tính tự động?')){
+   $('cumulativePrices').checked=false;
+   return;
+  }
+  group.fareMode='cumulative';
+  group.matrix=next;
+ }else{
+  delete group.fareMode;
+ }
+ const from=$('from').value,to=$('to').value;
+ renderPrices(group);
+ $('from').value=from;
+ $('to').value=to;
+ updatePair(group);
+ changed();
+}
 function updatePair(g){if(!$('from')||!$('to'))return;let a=Number($('from').value),b=Number($('to').value);$('pairLabel').textContent=g.gates[a]&&g.gates[b]?g.gates[a].name+' · '+g.gates[b].name:'Phí dự kiến';$('pairValue').textContent=money(g.matrix[b]?.[a])}
 const gateTsvDrafts=new Map();
 const gateTsvKey=(group,gate)=>JSON.stringify([group.id,gate.id]);
@@ -113,26 +196,26 @@ function renderGates(g){
    <button class="btn light" data-action="group-edit">Sửa tên/mã nhóm</button>
   </div>
   <div class="tbl-wrap">
-   <table class="tbl">
-    <thead><tr><th>Điểm thu phí</th><th>Segment</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+   <table class="tbl gates-table">
+    <thead><tr><th>Điểm thu phí</th><th>Segment</th><th class="gate-status">Trạng thái</th><th>TSV WME</th><th>Thao tác</th></tr></thead>
     <tbody>${g.gates.map((gate,i)=>{
      const issues=gateIssues(gate,g.rule);
      return `<tr>
       <td>${esc(gate.name)}<small>${esc(gate.id)}</small></td>
       <td>${gate.segments.length} đoạn<small>${gate.lon===null?'Chưa có vị trí':esc(gate.lon+', '+gate.lat)}</small></td>
-      <td><span class="badge ${issues.length?'warn':'ok'}">${issues.length?'Cần điền':'Đủ'}</span>
+      <td class="gate-status"><span class="badge ${issues.length?'warn':'ok'}">${issues.length?'Cần điền':'Đủ'}</span>
        ${issues.length?`<small>${esc(issues.join(' · '))}</small>`:''}
       </td>
       <td class="gate-tsv">
        <label class="visually-hidden" for="gate-tsv-${i}">TSV của ${esc(gate.name)}</label>
-       <textarea id="gate-tsv-${i}" data-gate-tsv="${i}" rows="2" wrap="off" spellcheck="false"
-        autocapitalize="off" placeholder="Dán TSV WME" aria-describedby="gate-tsv-error-${i}">${esc(gateTsvDrafts.get(gateTsvKey(g,gate))||'')}</textarea>
-       <div class="row-actions">
-        <button class="btn primary" data-save-tsv="${i}">Lưu TSV</button>
-        <button class="btn light" data-edit="${i}">Sửa / gán link</button>
+       <div class="gate-tsv-editor">
+        <textarea id="gate-tsv-${i}" data-gate-tsv="${i}" rows="2" wrap="off" spellcheck="false"
+         autocapitalize="off" placeholder="Dán TSV WME" aria-describedby="gate-tsv-error-${i}">${esc(gateTsvDrafts.get(gateTsvKey(g,gate))||'')}</textarea>
+        <button class="btn primary icon-btn save-tsv-btn" data-save-tsv="${i}" aria-label="Lưu TSV của ${esc(gate.name)}" title="Lưu TSV">${saveIcon}</button>
        </div>
        <p id="gate-tsv-error-${i}" class="gate-tsv-error" role="alert" hidden></p>
       </td>
+      <td class="gate-tools">${gateActions(i,gate.name)}</td>
      </tr>`;
     }).join('')}</tbody>
    </table>
@@ -157,7 +240,19 @@ function refMoney(v){return v===-1?'Không áp dụng':v===-2?'—':v===-3?'Khô
 function openModal(title,body,foot=''){if($('dialog').open)$('dialog').close();$('dialogBody').innerHTML=`<div class="modal-head"><h2>${esc(title)}</h2><button class="close" data-close aria-label="Đóng">×</button></div><div class="modal-body">${body}</div>${foot?`<div class="modal-foot">${foot}</div>`:''}`;$('dialog').showModal()}
 const field=(id,label,val='',type='text',placeholder='')=>`<div class="field"><label for="${id}">${esc(label)}</label><input id="${id}" type="${type}" value="${esc(val??'')}" placeholder="${esc(placeholder)}" ${type==='number'?'step="any"':''}></div>`;
 let draftGate,gateIndex;
-function editGate(i){const g=getGroup();gateIndex=i;draftGate=i<0?newGate(g.id+'_'+String(g.gates.length+1).padStart(2,'0'),''):structuredClone(g.gates[i]);gateModal()}
+function editGate(i){
+ const group=getGroup();
+ gateIndex=i;
+ if(i>=0){
+  draftGate=structuredClone(group.gates[i]);
+ }else{
+  let sequence=group.gates.length+1,id;
+  do{id=group.id+'_'+String(sequence++).padStart(2,'0')}
+  while(group.gates.some(gate=>gate.id===id));
+  draftGate=newGate(id,'');
+ }
+ gateModal();
+}
 function syncGate(){if(!$('gId'))return;draftGate.id=$('gId').value.trim();draftGate.name=$('gName').value.trim();draftGate.road=$('gRoad').value.trim();draftGate.lon=number($('gLon').value);draftGate.lat=number($('gLat').value);if($('gPrice'))draftGate.price=price($('gPrice').value);draftGate.segments=draftGate.segments.map((s,i)=>{let q=k=>document.querySelector(`[data-seg="${i}:${k}"]`)?.value;let d=q('forwards');return {id:number(q('id')),fromNode:number(q('fromNode')),toNode:number(q('toNode')),forwards:d==='true'?true:d==='false'?false:null,permalink:q('permalink')||''}})}
 function gateModal(capture='',link=''){
  const g=getGroup(),s=draftGate;
@@ -199,7 +294,7 @@ function gateModal(capture='',link=''){
    </div>`).join('')}
   <button class="btn outline" id="addSegment">+ Thêm đoạn</button>
   <div id="gateError" class="minor" role="alert"></div>`,
-  `${gateIndex>=0?'<button class="btn danger" id="removeGate">Xóa điểm</button>':''}
+  `${gateIndex>=0?`<button class="btn danger icon-btn" id="removeGate" aria-label="Xóa điểm" title="Xóa điểm">${trashIcon}</button>`:''}
    <button class="btn light" data-close>Hủy</button>
    <button class="btn primary" id="saveGate">Lưu điểm thu phí</button>`);
 }
@@ -276,7 +371,7 @@ function newGroup(edit=false){const g=edit?getGroup():{id:'',name:'',file:'',reg
 function download(data,name){const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 let exportGroups=[],exportName='';function exportModal(scope='group'){const current=getGroup();if(!current){toast('Chọn nhóm thu phí trước.');return}const stations=stationGroup(current);if(stations)scope='file';exportGroups=exportSelection(current,scope);exportName=scope==='file'?projectFile(current):current.id;const problems=exportGroups.flatMap(g=>groupIssues(g).map(x=>g.name+': '+x));openModal('Xuất JSON Waze',`${stations?'<p class="info">Tất cả trạm lẻ · tram-le.json</p>':`<div class="field"><label for="exportScope">Phạm vi xuất</label><select id="exportScope"><option value="group" ${scope==='group'?'selected':''}>Nhóm đang chọn: ${esc(current.name)}</option><option value="file" ${scope==='file'?'selected':''}>Tất cả nhóm trong file: ${esc(projectFile(current))}</option></select></div>`}${problems.length?`<p class="note">Còn ${problems.length} nội dung thiếu. Bạn có thể tải JSON nháp nhưng không nên đưa lên Waze khi chưa hoàn tất.</p><ul class="errorlist">${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:'<p class="info">Đủ trường cơ bản; hãy nhập trên Waze Tool để kiểm thử. Web không tự gửi hoặc phát hành giá.</p>'}<pre class="code">${esc(JSON.stringify(exportWaze(exportGroups),null,2).slice(0,15000))}</pre>`,`<button class="btn light" data-close>Đóng</button><button class="btn ${problems.length?'outline':'primary'}" id="downloadWaze" data-draft="${problems.length>0}">${problems.length?'Tải JSON nháp':'Tải JSON Waze'}</button>`)}
 $('items').addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.refKind){refKind=b.dataset.refKind;referenceId=0;render();return}if(b.dataset.ref!==undefined){referenceId=Number(b.dataset.ref);renderList();renderReference();return}if(b.dataset.id){selected=b.dataset.id;sub='prices';renderList();renderPanel()}});document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;query='';$('search').value='';onlyMissing=false;selected='';sub='prices';render()});$('search').oninput=e=>{query=e.target.value;renderList();renderPanel()};$('filterBtn').onclick=()=>{onlyMissing=!onlyMissing;render()};$('newBtn').onclick=()=>newGroup();$('backupBtn').onclick=()=>{download(project,'waze-toll-vn-project.json');toast('Đã tải bản sao dự án')};$('importBtn').onclick=()=>$('importFile').click();$('importFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;let imported=normalizeProject(JSON.parse(await file.text()));if(!confirm(`Nạp ${imported.groups.length} nhóm và thay dữ liệu đang mở? Hãy sao lưu trước nếu cần.`))return;if(!admin)throw Error('Chỉ quản trị viên được nhập toàn bộ dự án.');project=imported;mode='route';selected='';sub='prices';changed();render();toast('Đã nhập dự án')}catch(err){toast(err.message)}finally{e.target.value=''}};$('exportBtn').onclick=()=>exportModal();$('resetBtn').onclick=()=>{if(!admin)return;if(!confirm('Khôi phục dữ liệu mẫu? Khi lưu chung sẽ thay thế dữ liệu của nhóm.'))return;project=structuredClone(seed);selected='';mode='route';sub='prices';changed();render();toast('Đã khôi phục mẫu')};
-$('panel').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const g=getGroup();if(b.dataset.saveTsv!==undefined){saveInlineTsv(g,Number(b.dataset.saveTsv));return}if(b.dataset.sub){sub=b.dataset.sub;renderPanel();return}if(b.dataset.edit!==undefined){editGate(Number(b.dataset.edit));return}if(b.id==='swap'){const a=$('from').value;$('from').value=$('to').value;$('to').value=a;updatePair(g);return}if(b.id==='refDownload'){download(ref,'vetc-reference-2027.json');return}switch(b.dataset.action){case 'add-gate':editGate(-1);break;case 'group-edit':newGroup(true);break;case 'export':exportModal();break;case 'copy-json':try{await navigator.clipboard.writeText(JSON.stringify(exportWaze(exportSelection(g,'group')),null,2));toast('Đã sao chép JSON nháp')}catch{toast('Không sao chép được; hãy tải JSON.')}break}});
+$('panel').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const g=getGroup();if(b.dataset.saveTsv!==undefined){saveInlineTsv(g,Number(b.dataset.saveTsv));return}if(b.dataset.sub){sub=b.dataset.sub;renderPanel();return}if(b.dataset.edit!==undefined){editGate(Number(b.dataset.edit));return}if(b.dataset.removeGate!==undefined){removePoint(Number(b.dataset.removeGate));return}if(b.id==='swap'){const a=$('from').value;$('from').value=$('to').value;$('to').value=a;updatePair(g);return}if(b.id==='refDownload'){download(ref,'vetc-reference-2027.json');return}switch(b.dataset.action){case 'add-gate':editGate(-1);break;case 'group-edit':newGroup(true);break;case 'export':exportModal();break;case 'copy-json':try{await navigator.clipboard.writeText(JSON.stringify(exportWaze(exportSelection(g,'group')),null,2));toast('Đã sao chép JSON nháp')}catch{toast('Không sao chép được; hãy tải JSON.')}break}});
 $('panel').addEventListener('input',e=>{const t=e.target,g=getGroup();if(!g)return;
  if(t.dataset.gateTsv!==undefined){
   const key=gateTsvKey(g,g.gates[Number(t.dataset.gateTsv)]);
@@ -286,7 +381,7 @@ $('panel').addEventListener('input',e=>{const t=e.target,g=getGroup();if(!g)retu
   return;
  }
  if(t.dataset.matrix!==undefined){const [i,j]=t.dataset.matrix.split(',').map(Number);const n=price(t.value);if(t.validity.badInput||(t.value!==''&&n===null))return;
- g.matrix[i][j]=n;t.classList.toggle('blank',n===null);if(diagSym){g.matrix[j][i]=n;const other=$('detail').querySelector(`[data-matrix="${j},${i}"]`);if(other&&other!==t){other.value=numText(n);other.classList.toggle('blank',n===null)}}changed();updatePair(g);
+ g.matrix[i][j]=n;t.classList.toggle('blank',n===null);if(g.fareMode==='cumulative'){refreshCalculatedPrices(g)}else if(diagSym){g.matrix[j][i]=n;const other=$('detail').querySelector(`[data-matrix="${j},${i}"]`);if(other&&other!==t){other.value=numText(n);other.classList.toggle('blank',n===null)}}changed();updatePair(g);
  }else if(t.dataset.stationPrice!==undefined){const n=price(t.value);if(t.validity.badInput||(t.value!==''&&n===null))return;g.gates[Number(t.dataset.stationPrice)].price=n;changed()}
 });
 $('panel').addEventListener('change',e=>{
@@ -294,6 +389,7 @@ $('panel').addEventListener('change',e=>{
  if(!g)return;
  if(t.id==='from'||t.id==='to'){updatePair(g);return}
  if(t.id==='symmetric'){diagSym=t.checked;return}
+ if(t.id==='cumulativePrices'){changeFareMode(g,t.checked);return}
  if(!t.validity?.badInput&&(t.value===''||price(t.value)!==null))return;
  if(t.dataset.matrix!==undefined){
   const [row,col]=t.dataset.matrix.split(',').map(Number);
@@ -303,5 +399,5 @@ $('panel').addEventListener('change',e=>{
  }else return;
  toast('Giá phải là số nguyên không âm.');
 });
-$('dialog').addEventListener('change',e=>{if(e.target.id==='exportScope')exportModal(e.target.value)});$('dialog').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-close')){$('dialog').close();return}try{if(b.id==='saveGroup'){let editing=b.dataset.isEdit==='true';let name=$('ngName').value.trim(),id=$('ngId').value.trim()||code(name),rule=$('ngRule').value;let file=projectFile({rule,file:$('ngFile')?.value.trim(),id});if(rule==='entry_exit_price'&&file===STATION_FILE)throw Error('Tên file tram-le dành cho trạm lẻ.');if(!name||!id)throw Error('Vui lòng điền tên và mã TollID.');if(project.groups.some(g=>g.id===id&&(!editing||g!==getGroup())))throw Error('Mã TollID đã tồn tại.');let g=editing?getGroup():{gates:[],matrix:[],note:''};Object.assign(g,{name,id,file,rule,region:$('ngRegion').value.trim(),polyline:$('ngPoly').value});if(!editing)project.groups.push(g);selected=id;mode=rule==='entry_exit_price'?'route':'station';sub='gates';query='';$('search').value='';$('dialog').close();changed();render();return}if(b.id==='addSegment'){syncGate();draftGate.segments.push({id:null,fromNode:null,toNode:null,forwards:null,permalink:''});gateModal($('gCapture').value,$('gLink').value);return}if(b.dataset.removeSeg!==undefined){syncGate();draftGate.segments.splice(Number(b.dataset.removeSeg),1);gateModal($('gCapture').value,$('gLink').value);return}if(b.id==='parseLink'){const x=parsePermalink($('gLink').value);syncGate();if(x.lon!==null&&x.lat!==null){draftGate.lon=x.lon;draftGate.lat=x.lat}const segments=populateWmeSegments(project.groups,x.segments);addSegs(draftGate,segments);gateModal($('gCapture').value);toast(segments.some(s=>s.fromNode!==null)?'Đã điền node và chiều đi từ dữ liệu chung.':'Đã lấy mã đoạn từ link. Dán TSV để bổ sung node và chiều đi.');return}if(b.id==='saveGate'){saveGateDraft();return}if(b.id==='removeGate'){if(!confirm('Xóa điểm và các ô giá liên quan?'))return;deleteGate(getGroup(),gateIndex);$('dialog').close();changed();render();return}if(b.id==='downloadWaze'){const draft=b.dataset.draft==='true';download(exportWaze(exportGroups),jsonFilename(exportName,draft));toast(draft?'Đã tải JSON nháp':'Đã tải JSON để kiểm thử');return}}catch(err){const errEl=$('gateError')||$('groupError');if(errEl){errEl.textContent=err.message;errEl.style.color='#a52f2f'}else toast(err.message)}});
+$('dialog').addEventListener('change',e=>{if(e.target.id==='exportScope')exportModal(e.target.value)});$('dialog').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-close')){$('dialog').close();return}try{if(b.id==='saveGroup'){let editing=b.dataset.isEdit==='true';let name=$('ngName').value.trim(),id=$('ngId').value.trim()||code(name),rule=$('ngRule').value;let file=projectFile({rule,file:$('ngFile')?.value.trim(),id});if(rule==='entry_exit_price'&&file===STATION_FILE)throw Error('Tên file tram-le dành cho trạm lẻ.');if(!name||!id)throw Error('Vui lòng điền tên và mã TollID.');if(project.groups.some(g=>g.id===id&&(!editing||g!==getGroup())))throw Error('Mã TollID đã tồn tại.');let g=editing?getGroup():{gates:[],matrix:[],note:''};Object.assign(g,{name,id,file,rule,region:$('ngRegion').value.trim(),polyline:$('ngPoly').value});if(!editing)project.groups.push(g);selected=id;mode=rule==='entry_exit_price'?'route':'station';sub='gates';query='';$('search').value='';$('dialog').close();changed();render();return}if(b.id==='addSegment'){syncGate();draftGate.segments.push({id:null,fromNode:null,toNode:null,forwards:null,permalink:''});gateModal($('gCapture').value,$('gLink').value);return}if(b.dataset.removeSeg!==undefined){syncGate();draftGate.segments.splice(Number(b.dataset.removeSeg),1);gateModal($('gCapture').value,$('gLink').value);return}if(b.id==='parseLink'){const x=parsePermalink($('gLink').value);syncGate();if(x.lon!==null&&x.lat!==null){draftGate.lon=x.lon;draftGate.lat=x.lat}const segments=populateWmeSegments(project.groups,x.segments);addSegs(draftGate,segments);gateModal($('gCapture').value);toast(segments.some(s=>s.fromNode!==null)?'Đã điền node và chiều đi từ dữ liệu chung.':'Đã lấy mã đoạn từ link. Dán TSV để bổ sung node và chiều đi.');return}if(b.id==='saveGate'){saveGateDraft();return}if(b.id==='removeGate'){removePoint(gateIndex,true);return}if(b.id==='downloadWaze'){const draft=b.dataset.draft==='true';download(exportWaze(exportGroups),jsonFilename(exportName,draft));toast(draft?'Đã tải JSON nháp':'Đã tải JSON để kiểm thử');return}}catch(err){const errEl=$('gateError')||$('groupError');if(errEl){errEl.textContent=err.message;errEl.style.color='#a52f2f'}else toast(err.message)}});
 try{const [s,r,p]=await Promise.all([fetch('/seed.json'),fetch('/vetc.json'),fetch('/api/project')]);if(!s.ok||!r.ok||!p.ok)throw Error('Không tải được dữ liệu; hãy kiểm tra quyền truy cập.');seed=normalizeProject(await s.json());ref=await r.json();const data=await p.json();project=normalizeProject(data.project);baseProject=structuredClone(project);revision=data.revision;admin=data.role==='admin';$('membersLink').hidden=!admin;$('importBtn').hidden=!admin;$('resetBtn').hidden=!admin;$('saveStatus').textContent='Đã đồng bộ · bản '+revision+' · '+(admin?'Quản trị viên':'Biên tập viên');render()}catch(e){$('saveStatus').textContent='Không tải được';$('panel').innerHTML=`<div class="empty"><h2>Không mở được dữ liệu</h2><p>${esc(e.message)}</p></div>`}

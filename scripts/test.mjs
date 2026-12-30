@@ -1,7 +1,36 @@
 import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFile} from 'node:fs/promises';import worker from '../dist/server/index.js';
-import {mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments,STATION_FILE} from '../assets/core.js';
-const db=new DatabaseSync(':memory:');for(const f of ['0000_community.sql','0001_google_sessions.sql','0002_google_nonce.sql'])db.exec(await readFile('drizzle/'+f,'utf8'));
-const env={ADMIN_EMAIL:'owner@gmail.com',GOOGLE_CLIENT_ID:'mock-client.apps.googleusercontent.com',DB:{prepare(sql){function chain(args){return {bind(...a){return chain(a)},async first(){return db.prepare(sql).get(...args)||null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){const x=db.prepare(sql).run(...args);return {meta:{changes:x.changes}}}}}return chain([])}}};
+import {cumulativeMatrix,deleteGate,mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments,STATION_FILE} from '../assets/core.js';
+const db=new DatabaseSync(':memory:');for(const f of ['0000_community.sql','0001_google_sessions.sql','0002_google_nonce.sql','0003_price_history.sql'])db.exec(await readFile('drizzle/'+f,'utf8'));
+const mockD1={
+ prepare(sql){
+  function chain(args){
+   return {
+    bind(...values){return chain(values)},
+    async first(){return db.prepare(sql).get(...args)||null},
+    async all(){return {results:db.prepare(sql).all(...args)}},
+    async run(){return {meta:{changes:db.prepare(sql).run(...args).changes}}},
+   };
+  }
+  return chain([]);
+ },
+ async batch(statements){
+  db.exec('BEGIN');
+  try{
+   const results=[];
+   for(const statement of statements)results.push(await statement.run());
+   db.exec('COMMIT');
+   return results;
+  }catch(error){db.exec('ROLLBACK');throw error}
+ },
+};
+const env={ADMIN_EMAIL:'owner@gmail.com',GOOGLE_CLIENT_ID:'mock-client.apps.googleusercontent.com',DB:mockD1};
+assert.deepEqual(cumulativeMatrix([[0],[1000],[3500],[null],[3500]]),[
+ [0,1000,3500,null,3500],
+ [1000,0,2500,null,2500],
+ [3500,2500,0,null,0],
+ [null,null,null,0,null],
+ [3500,2500,0,null,0],
+]);
 const keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk=await crypto.subtle.exportKey('jwk',keys.publicKey);Object.assign(jwk,{kid:'testkey',alg:'RS256',use:'sig'});
 const originalFetch=globalThis.fetch;globalThis.fetch=async(url,opts)=>url==='https://www.googleapis.com/oauth2/v3/certs'?new Response(JSON.stringify({keys:[jwk]}),{headers:{'Content-Type':'application/json'}}):originalFetch(url,opts);
@@ -81,6 +110,23 @@ assert.equal(sharedStation.price,13579);
 assert.equal(sharedStation.segments[0].permalink,permalink);
 assert.equal((await (await request('/api/revision','GET',owner)).json()).revision,1);
 assert.equal((await request('/api/project','PUT',visitor,{revision:0,project:p.project})).status,409);
+const firstHistory=await (await request('/api/history','GET',owner)).json();
+assert.equal(firstHistory[0].has_price_history,1);
+assert.equal(firstHistory[0].actor,'visitor@gmail.com');
+const details=await (await request('/api/history/1','GET',owner)).json();
+assert.deepEqual(details[0].edits,[[0,1,base.groups[0].matrix[1][0],12345]]);
+assert.equal(details[1].edits[0][0],null);
+assert.equal(details[1].edits[0][3],13579);
+assert.equal((await request('/api/history/1','GET',visitor)).status,403);
+assert.equal((await request('/api/history/2','GET',owner)).status,404);
+const editedGroup=shared.project.groups[0];
+const removed=editedGroup.gates[1].name;
+deleteGate(editedGroup,1);
+assert.equal((await request('/api/project','PUT',visitor,{revision:1,project:shared.project})).status,200);
+const deletion=await (await request('/api/history/2','GET',owner)).json();
+assert.deepEqual(deletion[0].removed,[removed]);
+assert(deletion[0].edits.some(([, ,before,after])=>before===12345&&after===null));
+assert(deletion[0].edits.every(([, ,before,after])=>before!==null&&after===null));
 assert.equal((await request('/api/members','POST',owner,{id:'google:visitor',status:'revoked'})).status,200);
 assert.equal((await request('/api/project','PUT',visitor,{revision:1,project:p.project})).status,403);
 assert.equal((await request('/api/project','GET',visitor)).status,403);

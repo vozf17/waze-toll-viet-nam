@@ -102,13 +102,24 @@ async function handle(req,env){
   if(!allowed(u)||!sameOrigin(req))return denied();
   const input=await body(req);
   if(!Number.isSafeInteger(input.revision)||input.revision<0)return json({error:'Phiên bản không hợp lệ'},400);
-  let data;
-  try{data=JSON.stringify(checkProject(input.project))}catch(e){return json({error:e.message},400)}
+  let next;
+  try{next=checkProject(input.project)}catch(e){return json({error:e.message},400)}
+  const data=JSON.stringify(next);
   if(new TextEncoder().encode(data).length>900000)return json({error:'Dữ liệu vượt 900 KB'},413);
   const admin=u.role==='admin'?1:0;
-  // Both the revision check and membership check occur in the SQL write.
-  await env.DB.prepare("INSERT OR IGNORE INTO project(id,data,revision) SELECT 1,?,0 WHERE ?=1 OR EXISTS(SELECT 1 FROM member WHERE id=? AND status='editor')").bind(ASSETS['/seed.json'],admin,u.id).run();
-  const change=await env.DB.prepare("UPDATE project SET data=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE id=1 AND revision=? AND (?=1 OR EXISTS(SELECT 1 FROM member WHERE id=? AND status='editor'))").bind(data,u.email,input.revision,admin,u.id).run();
+  let current=await env.DB.prepare('SELECT data,revision FROM project WHERE id=1').first();
+  if((current?.revision??0)!==input.revision)return json({error:'Bản chung đã thay đổi.'},409);
+  if(!current){
+   await env.DB.prepare("INSERT OR IGNORE INTO project(id,data,revision) SELECT 1,?,0 WHERE ?=1 OR EXISTS(SELECT 1 FROM member WHERE id=? AND status='editor')").bind(ASSETS['/seed.json'],admin,u.id).run();
+   current={data:ASSETS['/seed.json'],revision:0};
+  }
+  const previous=normalizeProject(JSON.parse(current.data));
+  const canSave="id=1 AND revision=? AND (?=1 OR EXISTS(SELECT 1 FROM member WHERE id=? AND status='editor'))";
+  const saveArgs=[input.revision,admin,u.id];
+  const append=env.DB.prepare("INSERT INTO price_history(revision,part,details) SELECT revision+1,?,? FROM project WHERE "+canSave);
+  const statements=priceHistoryParts(previous,next).map((details,part)=>append.bind(part,details,...saveArgs));
+  statements.push(env.DB.prepare("UPDATE project SET data=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP,updated_by=? WHERE "+canSave).bind(data,u.email,...saveArgs));
+  const change=(await env.DB.batch(statements)).at(-1);
   if(!change.meta.changes){
    if(!allowed(await identity(req,env)))return denied();
    return json({error:'Bản chung đã thay đổi.'},409);
@@ -116,7 +127,17 @@ async function handle(req,env){
   return json({revision:input.revision+1});
  }
  if(path==='/api/history'&&method==='GET'){
-  if(u.role!=='admin')return denied();return json((await env.DB.prepare('SELECT revision,actor,changed_at FROM change_log ORDER BY revision DESC LIMIT 50').all()).results);
+  if(u.role!=='admin')return denied();
+  return json((await env.DB.prepare('SELECT revision,actor,changed_at,EXISTS(SELECT 1 FROM price_history WHERE revision=change_log.revision) AS has_price_history FROM change_log ORDER BY revision DESC LIMIT 50').all()).results);
+ }
+ const historyMatch=method==='GET'&&/^\/api\/history\/(\d+)$/.exec(path);
+ if(historyMatch){
+  if(u.role!=='admin')return denied();
+  const revision=Number(historyMatch[1]);
+  if(!Number.isSafeInteger(revision)||revision<1)return json({error:'Phiên bản không hợp lệ'},400);
+  const {results}=await env.DB.prepare('SELECT details FROM price_history WHERE revision=? ORDER BY part').bind(revision).all();
+  if(!results.length)return json({error:'Phiên bản này chưa có chi tiết ô giá.'},404);
+  return response(results.map(part=>part.details).join(''),200,'application/json;charset=UTF-8');
  }
  if(path==='/members'&&method==='GET'){
   if(u.role!=='admin')return page('Không có quyền','<h1>Không có quyền quản trị</h1><a href="/">Về trang chủ</a>');

@@ -4,10 +4,23 @@
 
 .live-preview{margin-top:22px;padding:20px}.live-preview .code{max-height:420px;overflow:auto;white-space:pre}.live-preview .panel-heading{flex-wrap:wrap;gap:10px}.live-preview select{min-width:150px}.live-preview .row-actions{flex-wrap:wrap}
 
-.tbl td.gate-tsv{min-width:238px;vertical-align:top}
+.gates-table .gate-status{width:110px;min-width:96px;max-width:110px}
+.gates-table td.gate-tsv{width:48%;min-width:270px;vertical-align:top}
+.gates-table td.gate-tools{width:1%;min-width:108px;white-space:nowrap}
 .gate-tsv textarea{width:100%;min-height:54px;padding:7px 9px;border:1px solid #c7d8cb;border-radius:8px;resize:vertical;display:block}
-.gate-tsv .row-actions{gap:6px;margin:7px 0 0}
+.gate-tsv-editor{display:flex;align-items:flex-start;gap:6px}
+.gate-tsv-editor textarea{min-width:0;flex:1}
 .gate-tsv-error{color:#a52f2f;margin:6px 0 0;font-size:13px}
+.icon-btn{display:inline-grid;place-items:center;width:40px;height:40px;padding:0;vertical-align:middle}
+.icon-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.gate-actions{display:inline-flex;gap:6px}
+.matrix .cumulative-base{background:#edf8ee}
+.matrix .cumulative-base small{display:block;color:var(--muted);font-weight:400}
+.matrix td.calculated-fare{color:#385a47;padding:8px}
+#history details{margin:9px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+#history summary{cursor:pointer}
+.price-history-content{margin-top:10px}
+.price-history-content .btn{margin-top:8px}
 
 @media(max-width:740px){
  .workspace{grid-template-columns:minmax(0,1fr)}
@@ -16,3 +29,5 @@
  .field input,.field select,.field textarea,.gate-tsv textarea,.matrix input,.tbl input.numeric{font-size:16px}
  .btn{min-height:40px}
 }
+.icon-btn.save-tsv-btn{width:32px;height:32px;min-height:32px;flex:none}
+.save-tsv-btn svg{width:16px;height:16px}
