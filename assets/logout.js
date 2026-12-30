@@ -1,0 +1,1 @@
+document.addEventListener('click',async e=>{if(!e.target.closest('[data-logout]'))return;try{const r=await fetch('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('Không đăng xuất được');location.replace('/')}catch(err){alert(err.message)}});

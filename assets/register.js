@@ -1,0 +1,1 @@
+document.getElementById('register').onclick=async()=>{const b=document.getElementById('register');b.disabled=true;try{let r=await fetch('/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('Không gửi được yêu cầu');location.href='/'}catch(e){document.getElementById('status').textContent=e.message;b.disabled=false}};

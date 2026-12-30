@@ -1,0 +1,10 @@
+dist/
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+wrangler.local.jsonc
+*.sqlite*
+*.pem
+*client_secret*.json
+*waze-toll-vn-project*.json

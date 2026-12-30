@@ -1,0 +1,47 @@
+export const VEHICLES=['PRIVATE','TAXI','EV'];
+export const money=n=>n===null||n===undefined||n===''?'Chưa có giá':new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0}).format(n)+' ₫';
+export function number(v){if(typeof v==='string'&&v.trim()==='')return null;if(v===null||v===undefined)return null;const n=Number(v);return Number.isFinite(n)?n:null}
+export function price(v){const n=number(v);return n!==null&&n>=0&&Number.isSafeInteger(n)?n:null}
+export const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase();
+export const code=s=>norm(s).replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').toUpperCase();
+export const newGate=(id='',name='')=>({id,name,road:'',lon:null,lat:null,price:null,segments:[],note:''});
+export function wmeUrl(value){
+ let url;
+ try{url=new URL(value.trim())}catch{throw Error('Liên kết WME không hợp lệ.')}
+ if(url.protocol!=='https:'||!/(^|\.)waze\.com$/i.test(url.hostname)||url.username||url.password){
+  throw Error('Chỉ chấp nhận liên kết Waze HTTPS.');
+ }
+ return url;
+}
+export function parsePermalink(input){const u=wmeUrl(input);const p=u.searchParams;const lon=number(p.get('lon')),lat=number(p.get('lat'));const ids=(p.get('segments')||'').split(',').map(x=>Number(x)).filter(x=>Number.isSafeInteger(x)&&x>0);if(!ids.length)throw Error('Link chưa có tham số segments. Hãy lấy permalink của đoạn đường trong WME.');return {lon,lat,segments:[...new Set(ids)].map(id=>({id,permalink:u.href,fromNode:null,toNode:null,forwards:null}))};}
+export function parseCapture(text){const lines=text.trim().split(/\r?\n/).filter(x=>x.trim());if(!lines.length)throw Error('Chưa có dữ liệu WME.');const output=[];for(const ln of lines){let a=ln.split('\t');if(a.length>=14&&number(a[4])!==null&&number(a[5])!==null)a=a.slice(3);if(a.length<8)throw Error('Cần dòng TSV: Name, Lon, Lat, SegmentID, FromNode, ToNode, Forward, Permalink.');const [name,lng,lat,seg,from,to,fw,permalink]=a;const lon=number(lng),la=number(lat),id=number(seg),f=number(from),t=number(to);const dir=/^(1|true)$/i.test(fw)?true:/^(0|false)$/i.test(fw)?false:null;if(lon===null||la===null||!Number.isInteger(id)||id<=0||!Number.isInteger(f)||f<=0||!Number.isInteger(t)||t<=0||dir===null)throw Error('Dòng thiếu tọa độ, segment, node hoặc chiều hợp lệ.');if(permalink){const u=new URL(permalink);if(u.protocol!=='https:'||!/(^|\.)waze\.com$/i.test(u.hostname))throw Error('Permalink WME không hợp lệ.');}output.push({name,lon,lat:la,segment:{id,fromNode:f,toNode:t,forwards:dir,permalink}});}return output;}
+export function gateIssues(g,rule){const issue=[];if(!g.id?.trim())issue.push('thiếu SectionID');if(!g.name?.trim())issue.push('thiếu tên điểm');if(g.lon===null||g.lat===null||!Number.isFinite(g.lon)||!Number.isFinite(g.lat)||Math.abs(g.lon)>180||Math.abs(g.lat)>90)issue.push('thiếu tọa độ hợp lệ');if(!g.segments?.length)issue.push('chưa gán segment WME');else{const unresolved=g.segments.filter(s=>!Number.isInteger(s.id)||s.id<=0||!Number.isInteger(s.fromNode)||s.fromNode<=0||!Number.isInteger(s.toNode)||s.toNode<=0||s.fromNode===s.toNode||typeof s.forwards!=='boolean');if(unresolved.length)issue.push(`${unresolved.length} segment thiếu ID/node/chiều`);}if(rule==='pay_per_section'&&price(g.price)===null)issue.push('chưa có giá lượt');return issue;}
+export function groupIssues(g){const issues=[];if(!g.id?.trim()||!g.name?.trim())issues.push('Thiếu tên hoặc mã TollID');if(!g.gates.length)issues.push('Chưa có điểm thu phí');const seen=new Set();for(const s of g.gates){if(seen.has(s.id))issues.push(`${s.name}: trùng SectionID ${s.id}`);seen.add(s.id);const err=gateIssues(s,g.rule);if(err.length)issues.push(`${s.name}: ${err.join(', ')}`);}if(g.rule==='entry_exit_price'){let miss=0;const n=g.gates.length;for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(i!==j&&price(g.matrix[i]?.[j])===null)miss++;if(miss)issues.push(`Ma trận thiếu ${miss} ô giá đi/đến. Không tự coi ô trống là 0.`);}return issues;}
+const segmentOut=s=>({id:number(s.id),forwards:typeof s.forwards==='boolean'?s.forwards:null,fromNode:number(s.fromNode),toNode:number(s.toNode),...(s.permalink?{permalink:s.permalink}:{})});
+export function exportWaze(groups){return {tolls:groups.map(g=>{const t={toll_id:g.id,road_local_name:g.name,currency:'₫',currency_code:'VND',type:'static',rules:[g.rule],...(g.polyline?{polyline:g.polyline}:{}),sections:g.gates.map(s=>({section_id:s.id,road_local_name:s.road||g.name,section_local_name:s.name,location:[number(s.lon),number(s.lat)],segments:s.segments.map(segmentOut),...(g.rule==='pay_per_section'?{prices:[{permit_id:'',limit_to_vehicles:VEHICLES,price:price(s.price)}]}:{})}))};if(g.rule==='entry_exit_price')t.entry_exit_matrix=[{friendly_name:'Xe loại 1',permit_id:'',limit_to_vehicles:VEHICLES,matrix_prices:g.gates.map((_,from)=>g.gates.map((_,to)=>from===to?0:price(g.matrix[to]?.[from])))}];return t})};}
+export function normalizeProject(input){if(!input||input.version!==1||!Array.isArray(input.groups)||!input.groups.length)throw Error('Tệp không phải bản sao dự án Waze Toll Việt Nam phiên bản 1.');if(input.groups.length>2000)throw Error('Tệp quá nhiều nhóm.');const string=(v,limit=500)=>{if(typeof v!=='string')return '';return v.slice(0,limit)};const ids=new Set();const groups=input.groups.map(g=>{if(!g||typeof g.id!=='string'||!g.id.trim()||ids.has(g.id))throw Error('TollID trống hoặc bị trùng trong tệp.');ids.add(g.id);if(!['entry_exit_price','pay_per_section'].includes(g.rule)||!Array.isArray(g.gates)||g.gates.length>300)throw Error('Quy tắc hoặc danh sách điểm thu phí không hợp lệ.');const gates=g.gates.map(s=>({id:string(s.id),name:string(s.name),road:string(s.road),lon:number(s.lon),lat:number(s.lat),price:price(s.price),note:string(s.note),segments:Array.isArray(s.segments)?s.segments.slice(0,300).map(x=>({id:number(x.id),fromNode:number(x.fromNode),toNode:number(x.toNode),forwards:typeof x.forwards==='boolean'?x.forwards:null,permalink:string(x.permalink,2000)})):[]}));const matrix=g.rule==='entry_exit_price'?gates.map((_,i)=>gates.map((_,j)=>i===j?0:price(g.matrix?.[i]?.[j]))):[];return {id:string(g.id),file:string(g.file)||string(g.id),name:string(g.name)||string(g.id),rule:g.rule,region:string(g.region),polyline:string(g.polyline,200000),note:string(g.note,3000),gates,matrix};});return {version:1,title:string(input.title)||'Waze Toll Việt Nam',effectiveDate:string(input.effectiveDate,30)||'2027-01-01',source:string(input.source,3000),groups};}
+export function appendGate(g,s){const n=g.gates.length;g.gates.push(s);if(g.rule==='entry_exit_price'){for(const row of g.matrix)row.push(null);g.matrix.push(Array(n).fill(null).concat(0));}}
+export function deleteGate(g,i){g.gates.splice(i,1);if(g.rule==='entry_exit_price'){g.matrix.splice(i,1);for(const row of g.matrix)row.splice(i,1);}}
+
+export function mergeProject(base, local, remote) {
+ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const conflict=Symbol();
+ const choose=(before,mine,theirs)=>{
+  if(equal(mine,before))return theirs;
+  if(equal(theirs,before)||equal(mine,theirs))return mine;
+  return conflict;
+ };
+ const {groups:baseGroups,...baseFields}=base;
+ const {groups:localGroups,...localFields}=local;
+ const {groups:remoteGroups,...remoteFields}=remote;
+ const fields=choose(baseFields,localFields,remoteFields);
+ if(fields===conflict)return null;
+ const [previous,edited,shared]=[baseGroups,localGroups,remoteGroups].map(groups=>new Map(groups.map(g=>[g.id,g])));
+ const groups=[];
+ for(const id of new Set([...shared.keys(),...edited.keys(),...previous.keys()])){
+  const group=choose(previous.get(id),edited.get(id),shared.get(id));
+  if(group===conflict)return null;
+  if(group)groups.push(group);
+ }
+ return groups.length?{...fields,groups}:null;
+}
