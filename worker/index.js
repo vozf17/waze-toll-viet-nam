@@ -44,6 +44,7 @@ const denied=()=>json({error:'Bạn không có quyền thực hiện thao tác n
 function checkProject(p){
  const n=normalizeProject(p);
  for(const g of n.groups){
+  if(g.rule==='entry_exit_price'&&g.file===STATION_FILE)throw Error('Tên file tram-le dành cho trạm lẻ.');
   if(g.gates.some(s=>!s.id||!s.name))throw Error('Thiếu mã hoặc tên trạm');
   if(new Set(g.gates.map(s=>s.id)).size!==g.gates.length)throw Error('Mã trạm bị trùng');
   for(const s of g.gates)for(const seg of s.segments)if(seg.permalink)wmeUrl(seg.permalink);
@@ -90,7 +91,7 @@ async function handle(req,env){
   if(!allowed(u))return denied();
   const row=await env.DB.prepare('SELECT data,revision FROM project WHERE id=1').first();
   const project=row?JSON.parse(row.data):JSON.parse(ASSETS['/seed.json']);const key=decodeURIComponent(path.slice(6,-5));
-  const groups=key==='all'?project.groups:project.groups.filter(g=>g.file===key);
+  const groups=key==='all'?project.groups:groupsForFile(project.groups,key);
   if(!groups.length)return json({error:'Không tìm thấy file JSON'},404);
   const data=JSON.stringify(exportWaze(groups));const draft=groups.some(g=>groupIssues(g).length);
   const h=new Headers(headers);h.set('Content-Type','application/json;charset=UTF-8');h.set('X-Waze-Draft',String(draft));h.set('ETag','"rev-'+(row?.revision??0)+'"');h.set('Cache-Control','private, no-cache');

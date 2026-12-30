@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFile} from 'node:fs/promises';import worker from '../dist/server/index.js';
-import {mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments} from '../assets/core.js';
+import {mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments,STATION_FILE} from '../assets/core.js';
 const db=new DatabaseSync(':memory:');for(const f of ['0000_community.sql','0001_google_sessions.sql','0002_google_nonce.sql'])db.exec(await readFile('drizzle/'+f,'utf8'));
 const env={ADMIN_EMAIL:'owner@gmail.com',GOOGLE_CLIENT_ID:'mock-client.apps.googleusercontent.com',DB:{prepare(sql){function chain(args){return {bind(...a){return chain(a)},async first(){return db.prepare(sql).get(...args)||null},async all(){return {results:db.prepare(sql).all(...args)}},async run(){const x=db.prepare(sql).run(...args);return {meta:{changes:x.changes}}}}}return chain([])}}};
 const keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
@@ -63,6 +63,16 @@ assert.equal((await request('/api/project','PUT',visitor,{revision:0,project:p.p
 station.segments[0].permalink=permalink;
 assert.equal((await request('/api/project','PUT',visitor,{revision:0,project:p.project})).status,200);
 const live=await (await request('/live/'+encodeURIComponent(p.project.groups[0].file)+'.json','GET',visitor)).json();assert.equal(live.tolls[0].entry_exit_matrix[0].matrix_prices[0][1],12345);
+const legacyFile=structuredClone(p.project);
+legacyFile.groups.find(g=>g.rule==='pay_per_section').file='old-station-name';
+assert.equal(normalizeProject(legacyFile).groups.find(g=>g.rule==='pay_per_section').file,STATION_FILE);
+const stationFile=await request('/live/tram-le.json','GET',visitor);
+assert.equal(stationFile.status,200);
+const allStations=(await stationFile.json()).tolls;
+assert.equal(allStations.length,p.project.groups.filter(g=>g.rule==='pay_per_section').length);
+assert(allStations.every(t=>t.rules[0]==='pay_per_section'));
+assert.equal(allStations[0].sections[0].prices[0].price,13579);
+assert.equal((await request('/live/tram-le.json')).status,403);
 assert.equal((await request('/live/all.json')).status,403);
 assert.equal((await request('/seed.json')).status,403);
 const shared=await (await request('/api/project','GET',owner)).json();
