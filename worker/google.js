@@ -10,29 +10,49 @@ class GoogleLoginError extends Error {
 let keyCache=null,keyExpires=0;
 async function googleKeys(refresh=false){
  if(!refresh&&keyCache&&Date.now()<keyExpires)return keyCache;
- const res=await fetch('https://www.googleapis.com/oauth2/v3/certs',{redirect:'error'});
- if(!res.ok)throw Error('Không tải được khóa xác thực Google');
- const data=await res.json();if(!Array.isArray(data.keys))throw Error('Khóa Google không hợp lệ');
- keyCache=data.keys;keyExpires=Date.now()+300000;return keyCache;
+ let res;
+ try{
+  res=await fetch('https://www.googleapis.com/oauth2/v3/certs',{headers:{Accept:'application/json'},redirect:'manual'});
+ }catch{throw new GoogleLoginError('google-keys-connection')}
+ if(!res.ok)throw new GoogleLoginError('google-keys-http-'+res.status);
+ const data=await res.json().catch(()=>null);
+ if(!Array.isArray(data?.keys)||!data.keys.length)throw new GoogleLoginError('google-keys-response');
+ const maxAge=Number(/\bmax-age=(\d+)/i.exec(res.headers.get('cache-control')||'')?.[1]??300);
+ keyCache=data.keys;
+ keyExpires=Date.now()+Math.min(maxAge,300)*1000;
+ return keyCache;
 }
 async function verifyGoogle(token,clientId,nonce){
  if(!/^[0-9a-f]{64}$/.test(nonce))throw new GoogleLoginError('missing-login-cookie');
  if(typeof token!=='string'||token.length>16000||!clientId)throw new GoogleLoginError('missing-credential');
  const parts=token.split('.');if(parts.length!==3)throw new GoogleLoginError('malformed-credential');
- const h=JSON.parse(new TextDecoder().decode(b64(parts[0]))),p=JSON.parse(new TextDecoder().decode(b64(parts[1])));
+ let h,p;
+ try{
+  h=JSON.parse(new TextDecoder().decode(b64(parts[0])));
+  p=JSON.parse(new TextDecoder().decode(b64(parts[1])));
+  if(!h||!p||typeof h!=='object'||typeof p!=='object')throw new Error();
+ }catch{throw new GoogleLoginError('malformed-credential')}
  const now=Math.floor(Date.now()/1000);
  if(h.alg!=='RS256'||typeof h.kid!=='string'||!['accounts.google.com','https://accounts.google.com'].includes(p.iss))throw new GoogleLoginError('unexpected-issuer');
  if(p.aud!==clientId||p.azp&&p.azp!==clientId)throw new GoogleLoginError('unexpected-audience');
  if(!Number.isFinite(p.exp)||p.exp<=now||!Number.isFinite(p.iat)||p.iat>now+60||p.iat<now-3600)throw new GoogleLoginError('credential-time');
  if(p.nonce!==nonce)throw new GoogleLoginError(p.nonce?'nonce-mismatch':'credential-without-nonce');
- if(p.email_verified!==true||typeof p.sub!=='string'||!p.sub||typeof p.email!=='string'||!p.email)throw new GoogleLoginError('unverified-account');
+ if(![true,'true'].includes(p.email_verified)||typeof p.sub!=='string'||!p.sub||typeof p.email!=='string'||!p.email)throw new GoogleLoginError('unverified-account');
  const matches=k=>k.kid===h.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig');
  const cached=keyCache&&Date.now()<keyExpires;
  let jwk=(await googleKeys()).find(matches);
  if(!jwk&&cached&&keyExpires-Date.now()<270000)jwk=(await googleKeys(true)).find(matches);
  if(!jwk)throw new GoogleLoginError('google-key-unavailable');
- const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
- if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,b64(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1])))throw new GoogleLoginError('invalid-signature');
+ const publicKey={kty:'RSA',alg:'RS256',n:jwk.n,e:jwk.e};
+ let key;
+ try{
+  key=await crypto.subtle.importKey('jwk',publicKey,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+ }catch{throw new GoogleLoginError('google-key-import')}
+ let valid;
+ try{
+  valid=await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,b64(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
+ }catch{throw new GoogleLoginError('signature-format')}
+ if(!valid)throw new GoogleLoginError('invalid-signature');
  return {id:'google:'+p.sub,email:p.email.toLowerCase(),name:typeof p.name==='string'?p.name.slice(0,200):p.email,expires:p.exp};
 }
 async function googleLogin(req,env){
