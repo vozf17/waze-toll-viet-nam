@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {DatabaseSync} from 'node:sqlite';import {readFile} from 'node:fs/promises';import worker from '../dist/server/index.js';
-import {cumulativeMatrix,deleteGate,mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments,STATION_FILE} from '../assets/core.js';
+import {cumulativeMatrix,deleteGate,fareOverrides,mergeProject,normalizeProject,parseCapture,parsePermalink,populateWmeSegments,STATION_FILE} from '../assets/core.js';
 const db=new DatabaseSync(':memory:');for(const f of ['0000_community.sql','0001_google_sessions.sql','0002_google_nonce.sql','0003_price_history.sql'])db.exec(await readFile('drizzle/'+f,'utf8'));
 const mockD1={
  prepare(sql){
@@ -31,6 +31,23 @@ assert.deepEqual(cumulativeMatrix([[0],[1000],[3500],[null],[3500]]),[
  [null,null,null,0,null],
  [3500,2500,0,null,0],
 ]);
+const overrideGates=['start','a','b','c'].map(id=>({id,name:id,segments:[]}));
+const overrides=[['a','b',3100],['b','a',3100],['start','b',7000]];
+const corrected=cumulativeMatrix([[0],[1000],[3500],[4000]],fareOverrides(overrideGates,overrides));
+assert.deepEqual(corrected,[
+ [0,1000,3500,4000],
+ [1000,0,3100,3000],
+ [3500,3100,0,500],
+ [4000,3000,500,0],
+]);
+const correctedGroup=normalizeProject({version:1,groups:[{
+ id:'route',rule:'entry_exit_price',gates:overrideGates,matrix:corrected,
+ fareMode:'cumulative',fareOverrides:overrides,
+}]}).groups[0];
+assert.equal(correctedGroup.fareOverrides.length,2);
+deleteGate(correctedGroup,1);
+assert.equal(correctedGroup.fareOverrides,undefined);
+assert.equal(correctedGroup.matrix[1][2],500);
 const keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk=await crypto.subtle.exportKey('jwk',keys.publicKey);Object.assign(jwk,{kid:'testkey',alg:'RS256',use:'sig'});
 const originalFetch=globalThis.fetch;globalThis.fetch=async(url,opts)=>url==='https://www.googleapis.com/oauth2/v3/certs'?new Response(JSON.stringify({keys:[jwk]}),{headers:{'Content-Type':'application/json'}}):originalFetch(url,opts);

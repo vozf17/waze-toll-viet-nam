@@ -1,4 +1,4 @@
-import {money,number,price,cumulativeMatrix,norm,code,newGate,parsePermalink,populateWmeSegments,parseCapture,gateIssues,groupIssues,exportWaze,normalizeProject,appendGate,deleteGate,mergeProject,STATION_FILE,projectFile,groupsForFile} from './core.js';
+import {money,number,price,cumulativeMatrix,fareOverrides,norm,code,newGate,parsePermalink,populateWmeSegments,parseCapture,gateIssues,groupIssues,exportWaze,normalizeProject,appendGate,deleteGate,mergeProject,STATION_FILE,projectFile,groupsForFile} from './core.js';
 const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));let seed,project,ref,mode='route',selected='',sub='prices',query='',onlyMissing=false,refKind='r',referenceId=0,refVehicle=1,refTicket='L';let toastTimer;let diagSym=true;
 const getGroup=()=>project?.groups.find(g=>g.id===selected);const numText=x=>x==null?'':String(x);const displayName=g=>g.name||g.id;const safeFilename=s=>String(s||'waze').replace(/[^A-Za-z0-9_.-]+/g,'_');const sorted=a=>a;
 function toast(s){$('toast').textContent=s;$('toast').classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('on'),3600)}
@@ -121,11 +121,13 @@ function removePoint(index,fromDialog=false){
  render();
 }
 function renderPrices(g){if(g.rule==='pay_per_section'){$('detail').innerHTML=`<div class="row-actions"><button class="btn outline" data-action="add-gate">+ Thêm trạm</button><span class="minor">Giá lượt xe loại 1, nhập số tiền VND.</span></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Trạm thu phí</th><th>Giá lượt (₫)</th><th>Thông tin WME</th><th></th></tr></thead><tbody>${g.gates.map((p,i)=>`<tr><td>${esc(p.name)}<small>${esc(p.id)}</small></td><td><input class="numeric" aria-label="Giá ${esc(p.name)}" data-station-price="${i}" type="number" min="0" step="1" value="${numText(p.price)}" placeholder="—"></td><td><span class="badge ${gateIssues(p,g.rule).length?'warn':'ok'}">${gateIssues(p,g.rule).length?'Cần rà soát':'Đủ'}</span></td><td>${gateActions(i,p.name)}</td></tr>`).join('')}</tbody></table></div>`;return}const cumulative=g.fareMode==='cumulative';
+ const overrides=fareOverrides(g.gates,g.fareOverrides);
  const opts=g.gates.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');
  $('detail').innerHTML=`
   <p class="info">${cumulative
    ?'Nhập giá tích lũy từ điểm đầu tuyến vào cột đầu tiên. Các ô khác tự tính bằng chênh lệch giá giữa hai điểm.'
    :'Hàng là trạm đến, cột là trạm đi. Ô trống là chưa có giá. Đơn vị VND, xe loại 1.'}</p>
+  ${cumulative&&overrides.size?`<p class="minor">${overrides.size} ô giữ giá đã có. Các ô này có dấu *.</p>`:''}
   <div class="controls">
    <div class="grow"><label for="from">Trạm vào</label><select id="from">${opts}</select></div>
    <div class="grow"><label for="to">Trạm ra</label><select id="to">${opts}</select></div>
@@ -145,7 +147,10 @@ function renderPrices(g){if(g.rule==='pay_per_section'){$('detail').innerHTML=`<
      const value=g.matrix[i]?.[j];
      const classes=value===null?'blank':'';
      const description=cumulative&&j===0?'Giá tích lũy đến '+p.name:q.name+' đến '+p.name;
-     if(cumulative&&j!==0)return `<td class="calculated-fare" data-calculated-price="${i},${j}">${value===null?'—':esc(fareNumber.format(value))}</td>`;
+     if(cumulative&&j!==0){
+      const fixed=overrides.has(i+','+j);
+      return `<td class="calculated-fare" ${fixed?'title="Giá đã có được giữ nguyên"':`data-calculated-price="${i},${j}"`}>${value===null?'—':esc(fareNumber.format(value))}${fixed?' *':''}</td>`;
+     }
      return `<td class="${cumulative?'cumulative-base':''}"><input aria-label="${esc(description)}" type="number" min="0" step="1" data-matrix="${i},${j}" class="${classes}" placeholder="—" value="${numText(value)}"></td>`;
     }).join('')}</tr>`).join('')}</tbody>
    </table>
@@ -156,7 +161,7 @@ function renderPrices(g){if(g.rule==='pay_per_section'){$('detail').innerHTML=`<
 const fareNumber=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:0});
 
 function refreshCalculatedPrices(group){
- group.matrix=cumulativeMatrix(group.matrix);
+ group.matrix=cumulativeMatrix(group.matrix,fareOverrides(group.gates,group.fareOverrides));
  for(const cell of $('detail').querySelectorAll('[data-calculated-price]')){
   const [row,col]=cell.dataset.calculatedPrice.split(',').map(Number);
   const value=group.matrix[row][col];
@@ -177,6 +182,7 @@ function changeFareMode(group,enabled){
   group.matrix=next;
  }else{
   delete group.fareMode;
+  delete group.fareOverrides;
  }
  const from=$('from').value,to=$('to').value;
  renderPrices(group);
@@ -361,7 +367,14 @@ function saveGateDraft(){
  if(group.gates.some((item,i)=>i!==gateIndex&&item.id===gate.id))throw Error('SectionID bị trùng.');
  validateGateSegments(gate);
  if(gateIndex<0)appendGate(group,gate);
- else group.gates[gateIndex]=gate;
+ else{
+  const previousId=group.gates[gateIndex].id;
+  if(group.fareOverrides&&previousId!==gate.id){
+   group.fareOverrides=group.fareOverrides.map(([from,to,amount])=>
+    [from===previousId?gate.id:from,to===previousId?gate.id:to,amount]);
+  }
+  group.gates[gateIndex]=gate;
+ }
  $('dialog').close();
  changed();
  render();
